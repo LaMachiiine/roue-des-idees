@@ -133,6 +133,8 @@
   .toast.show{transform:translateX(-50%) translateY(0)}
   a.reset{display:block;text-align:center;color:#d9cdfb;font-size:.85rem;margin-top:12px;font-weight:800}
   .card a.reset{color:var(--soft)}
+  .wait{color:var(--soft);font-weight:800;margin:14px 0 0;animation:blink2 1.4s ease-in-out infinite}
+  @keyframes blink2{50%{opacity:.4}}
 </style>
 </head>
 <body>
@@ -152,17 +154,20 @@
 <canvas id="confetti"></canvas>
 <div class="toast" id="toast"></div>
 
-<script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, set, update, onValue, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const firebaseConfig = {apiKey:"AIzaSyDhoRS48IIwa-8onYGnCA93Rnd3RHxEK0w",authDomain:"gangos-12924.firebaseapp.com",databaseURL:"https://gangos-12924-default-rtdb.europe-west1.firebasedatabase.app",projectId:"gangos-12924",appId:"1:364725610520:web:ddd84a8b07b4e55b9c3b6d"};
+const db = getDatabase(initializeApp(firebaseConfig));
+let offset = 0; onValue(ref(db, '.info/serverTimeOffset'), s => offset = s.val() || 0);
+const now = () => Date.now() + offset;
+
 const $ = s => document.querySelector(s);
 const app = $('#app');
 const MEME_TOP=['La roue a parlé','Pas le choix','Aucun recours possible',"C'est voté",'Le destin a tranché',"C'est ça et pas autre chose",'Fallait pas jouer','Respectez la roue'];
 const PALETTE = ['#e63946','#ffbe0b','#3a86ff','#2a9d8f','#8338ec','#ff6b35','#06a77d','#ff006e'];
-
-// ---------- state in URL hash (no server needed) ----------
-const enc = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-const dec = s => { try { s=s.replace(/-/g,'+').replace(/_/g,'/'); return JSON.parse(decodeURIComponent(escape(atob(s)))); } catch(e){ return null; } };
-const baseUrl = () => location.href.split('#')[0];
-let state = dec(location.hash.slice(1)) || {};
+const TAU = Math.PI*2, norm = a => ((a % TAU) + TAU) % TAU;
 
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2200)}
@@ -171,40 +176,57 @@ async function share(url,text){
   if(navigator.share){try{await navigator.share({title:'On fait quoi ?',text,url});return}catch(e){}}
   copy(url);
 }
-
 function marquee(title){
   const bulbs=[];
   for(let i=0;i<10;i++) bulbs.push(`<i style="left:${4+i*10}%;top:-1px"></i>`,`<i style="left:${4+i*10}%;bottom:-1px"></i>`);
   return `<div class="marquee"><div class="bulbs">${bulbs.join('')}</div><h1>${title}</h1></div>`;
 }
-
 function ideaForm(who){
   return `
     <label>Ton prénom</label>
     <input id="name" maxlength="20" placeholder="${who==='a'?'Ex : Virginie':'Ex : Alex'}" autocomplete="off">
     <label>Tes idées</label>
-    ${[1,2,3].map(i=>`<div class="idea"><b>${i}</b><input class="ideaIn" maxlength="40" placeholder="Idée ${i}${i===3?' (optionnelle)':''}" autocomplete="off"></div>`).join('')}
-  `;
+    ${[1,2,3].map(i=>`<div class="idea"><b>${i}</b><input class="ideaIn" maxlength="40" placeholder="Idée ${i}${i===3?' (optionnelle)':''}" autocomplete="off"></div>`).join('')}`;
 }
 function readForm(){
-  const n = $('#name').value.trim();
-  const ideas = [...document.querySelectorAll('.ideaIn')].map(i=>i.value.trim()).filter(Boolean);
-  return {n, ideas};
+  const n=$('#name').value.trim();
+  const ideas=[...document.querySelectorAll('.ideaIn')].map(i=>i.value.trim()).filter(Boolean);
+  return {n,ideas};
 }
 function bindValidation(btn){
   const check=()=>{const f=readForm();btn.disabled=!(f.n && f.ideas.length>=2)};
   app.querySelectorAll('input').forEach(i=>i.addEventListener('input',check));check();
 }
 
-// ---------- screens ----------
-function render(){
-  if(state.a && state.b) return screenWheel();
-  if(state.a) return screenB();
-  return screenA();
+// ---------- rooms ----------
+const baseUrl = () => location.href.split('#')[0];
+const roomId = () => new URLSearchParams(location.hash.slice(1)).get('r');
+const roomUrl = id => baseUrl()+'#r='+id;
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('');
+const meKey = id => 'roue-me-'+id;
+
+let rid=null, room=null, phase=null, unsub=null;
+function join(){
+  if(unsub){unsub();unsub=null}
+  rid=roomId(); room=null; phase=null; lastSpinId=null; okSeen=null; curSpin=null;
+  $('#modal').classList.remove('show');
+  if(!rid) return screenA();
+  app.innerHTML=marquee('On fait quoi ?');
+  unsub=onValue(ref(db,'rooms/'+rid), s=>{ room=s.val(); onRoom(); }, ()=>{ app.innerHTML=marquee('Oups')+`<div class="card center">Connexion impossible</div>`; });
+}
+function onRoom(){
+  let p;
+  if(!room) p='missing';
+  else if(room.a && room.b) p='wheel';
+  else if(localStorage.getItem(meKey(rid))==='a') p='wait';
+  else p='b';
+  if(p!==phase){phase=p; ({missing:screenMissing,wait:screenWait,b:screenB,wheel:screenWheel})[p]();}
+  if(phase==='wheel') syncWheel();
 }
 
 function screenA(){
-  app.innerHTML = `
+  phase='a';
+  app.innerHTML=`
     ${marquee('On fait quoi ?')}
     <div class="card">
       <h2>À toi de jouer !</h2>
@@ -212,24 +234,36 @@ function screenA(){
       <button id="go">Créer le lien</button>
     </div>`;
   const go=$('#go');bindValidation(go);
-  go.onclick=()=>{
-    const f=readForm(); state={a:f}; const url=baseUrl()+'#'+enc(state);
-    app.innerHTML=`
-      ${marquee('Lien prêt !')}
-      <div class="card center">
-        <div class="mystery">${f.ideas.map(()=>'<div>?</div>').join('')}</div>
-        <div class="linkbox"><input readonly value="${esc(url)}" onclick="this.select()"><button class="red" id="cp">Copier</button></div>
-        <button id="sh">Partager</button>
-        <a class="reset" href="${esc(baseUrl())}">Recommencer</a>
-      </div>`;
-    $('#cp').onclick=()=>copy(url);
-    $('#sh').onclick=()=>share(url,`${f.n} lance la roue : ajoute tes idées !`);
+  go.onclick=async()=>{
+    go.disabled=true;
+    const id=newId();
+    try{
+      await set(ref(db,'rooms/'+id),{a:readForm(),createdAt:serverTimestamp()});
+      localStorage.setItem(meKey(id),'a');
+      location.hash='r='+id;
+    }catch(e){go.disabled=false;toast('Erreur, réessaie')}
   };
 }
-
+function screenMissing(){
+  app.innerHTML=`${marquee('Lien expiré')}<div class="card center"><a class="reset" href="${esc(baseUrl())}">Nouvelle roue</a></div>`;
+}
+function screenWait(){
+  const url=roomUrl(rid);
+  app.innerHTML=`
+    ${marquee('Lien prêt !')}
+    <div class="card center">
+      <div class="mystery">${room.a.ideas.map(()=>'<div>?</div>').join('')}</div>
+      <div class="linkbox"><input readonly value="${esc(url)}" onclick="this.select()"><button class="red" id="cp">Copier</button></div>
+      <button id="sh">Partager</button>
+      <p class="wait">En attente de l'autre…</p>
+      <a class="reset" href="${esc(baseUrl())}">Recommencer</a>
+    </div>`;
+  $('#cp').onclick=()=>copy(url);
+  $('#sh').onclick=()=>share(url,`${room.a.n} lance la roue : ajoute tes idées !`);
+}
 function screenB(){
-  const a=state.a;
-  app.innerHTML = `
+  const a=room.a;
+  app.innerHTML=`
     ${marquee('On fait quoi ?')}
     <div class="names">${esc(a.n)} a mis ${a.ideas.length} idées</div>
     <div class="card center"><div class="mystery">${a.ideas.map(()=>'<div>?</div>').join('')}</div></div>
@@ -240,45 +274,85 @@ function screenB(){
     </div>
     <a class="reset" href="${esc(baseUrl())}">Créer ma propre roue</a>`;
   const go=$('#go');bindValidation(go);
-  go.onclick=()=>{
-    state.b=readForm();
-    history.replaceState(null,'','#'+enc(state));
-    screenWheel(true);
+  go.onclick=async()=>{
+    go.disabled=true;
+    localStorage.setItem(meKey(rid),'b');
+    try{ await update(ref(db,'rooms/'+rid),{b:readForm()}); setTimeout(()=>spinWrite(null),800); }
+    catch(e){go.disabled=false;toast('Erreur, réessaie')}
   };
 }
 
 // ---------- wheel ----------
-let items=[], rot=0, spinning=false, removed=[];
-function buildItems(){
-  items=[];
-  const A=state.a.ideas.map(t=>({t,by:state.a.n}));
-  const B=state.b.ideas.map(t=>({t,by:state.b.n}));
-  for(let i=0;i<Math.max(A.length,B.length);i++){if(A[i])items.push(A[i]);if(B[i])items.push(B[i]);}
-  items=items.filter(it=>!removed.includes(it.t+'|'+it.by));
-  items.forEach((it,i)=>it.c=PALETTE[i%PALETTE.length]);
-  // avoid same color touching on wrap-around
-  if(items.length>1 && items[0].c===items[items.length-1].c) items[items.length-1].c=PALETTE[(items.length)%PALETTE.length+1]||PALETTE[2];
+let items=[], rot=0, spinning=false, lastSpinId=null, okSeen=null, curSpin=null;
+const vals = o => o ? Object.values(o) : [];
+function computeItems(removed){
+  const out=[];
+  const A=room.a.ideas.map(t=>({t,by:room.a.n})), B=room.b.ideas.map(t=>({t,by:room.b.n}));
+  for(let i=0;i<Math.max(A.length,B.length);i++){if(A[i])out.push(A[i]);if(B[i])out.push(B[i]);}
+  const res=out.filter(it=>!removed.includes(it.t+'|'+it.by));
+  res.forEach((it,i)=>it.c=PALETTE[i%PALETTE.length]);
+  if(res.length>1 && res[0].c===res[res.length-1].c) res[res.length-1].c=PALETTE[2];
+  return res;
 }
-function namesLine(){return `${esc(state.a.n)} &amp; ${esc(state.b.n)}`}
-function screenWheel(autospin){
-  removed = state.x || [];
-  buildItems();
-  app.innerHTML = `
+function screenWheel(){
+  items=computeItems(vals(room.spin&&room.spin.removed));
+  app.innerHTML=`
     ${marquee('On fait quoi ?')}
-    <div class="names">${namesLine()}</div>
+    <div class="names">${esc(room.a.n)} &amp; ${esc(room.b.n)}</div>
     <div class="stage">
       <div id="pointer"></div>
       <canvas id="wheel" width="900" height="900"></canvas>
       <div id="hub" title="Tourner">GO</div>
     </div>
     <button id="spin">Tourner la roue !</button>
-    <button class="ghost" id="shareRes">Envoyer à ${esc(state.a.n)}</button>
+    <button class="ghost" id="shareRes">Copier le lien</button>
     <a class="reset" href="${esc(baseUrl())}">Nouvelle roue</a>`;
-  draw();
-  $('#spin').onclick=spin; $('#hub').onclick=spin;
-  $('#shareRes').onclick=()=>share(baseUrl()+'#'+enc(state),`La roue est prête, à toi de la tourner !`);
-  if(autospin) setTimeout(spin,700);
-  idleLights();
+  $('#spin').onclick=()=>spinWrite(null); $('#hub').onclick=()=>spinWrite(null);
+  $('#shareRes').onclick=()=>copy(roomUrl(rid));
+  draw(); idleLights();
+}
+function syncWheel(){
+  const sp=room.spin;
+  if(sp && sp.id!==lastSpinId){
+    const first=lastSpinId===null;
+    lastSpinId=sp.id; curSpin=sp;
+    items=computeItems(vals(sp.removed));
+    if(first && sp.at+sp.dur-now() < -1500){ rot=sp.from+sp.total; draw(); }   // old spin: show final position only
+    else animateSpin(sp);
+  }
+  if(room.ok && room.ok===lastSpinId && okSeen!==room.ok){
+    okSeen=room.ok; $('#modal').classList.remove('show'); if(!spinning) confetti(260);
+  }
+}
+function spinWrite(removeKey){
+  if(spinning||!room||!room.b) return;
+  const removed=vals(curSpin&&curSpin.removed);
+  if(removeKey) removed.push(removeKey);
+  const its=computeItems(removed), n=its.length;
+  if(n<1) return;
+  const seg=TAU/n, target=Math.floor(Math.random()*n), jitter=(Math.random()-.5)*seg*.7;
+  const from = removeKey||!curSpin ? 0 : norm(curSpin.from+curSpin.total);
+  const delta = norm(TAU-(target*seg+seg/2+jitter)-from);
+  const total = delta+TAU*(5+Math.floor(Math.random()*3));
+  const sp={id:newId(),target,from,total,dur:Math.round(5200+Math.random()*1300),at:serverTimestamp(),removed};
+  $('#modal').classList.remove('show');
+  update(ref(db,'rooms/'+rid),{spin:sp}).catch(()=>toast('Erreur réseau'));
+}
+function animateSpin(sp){
+  spinning=true; const b=$('#spin'); if(b) b.disabled=true;
+  $('#modal').classList.remove('show');
+  const n=items.length, seg=TAU/n, ease=t=>1-Math.pow(1-t,4);
+  let lastSeg=null;
+  (function frame(){
+    if(curSpin!==sp) return;
+    const p=Math.max(0,Math.min(1,(now()-sp.at)/sp.dur));
+    rot=sp.from+sp.total*ease(p); draw();
+    const s=Math.floor(rot/seg);
+    if(lastSeg!==null && s!==lastSeg){tickSound();const pt=$('#pointer');if(pt){pt.classList.remove('tick');void pt.offsetWidth;pt.classList.add('tick');}}
+    lastSeg=s;
+    if(p<1) requestAnimationFrame(frame);
+    else{spinning=false;const b=$('#spin');if(b)b.disabled=false;setTimeout(()=>{if(curSpin===sp)showResult(sp.target)},350);}
+  })();
 }
 
 function shade(hex,amt){
@@ -287,23 +361,19 @@ function shade(hex,amt){
   return `rgb(${r},${g},${b})`;
 }
 function draw(){
-  const cv=$('#wheel'); if(!cv) return; const ctx=cv.getContext('2d');
-  const W=cv.width, cx=W/2, cy=W/2, Rout=W/2-6, Rrim=Rout-34, R=Rrim-6, n=items.length, seg=Math.PI*2/n;
+  const cv=$('#wheel'); if(!cv||!items.length) return; const ctx=cv.getContext('2d');
+  const W=cv.width, cx=W/2, cy=W/2, Rout=W/2-6, Rrim=Rout-34, R=Rrim-6, n=items.length, seg=TAU/n;
   ctx.clearRect(0,0,W,W);
-  // golden rim
   let g=ctx.createRadialGradient(cx,cy,Rrim-10,cx,cy,Rout);
   g.addColorStop(0,'#a86b00');g.addColorStop(.35,'#ffe38a');g.addColorStop(.6,'#f2b51d');g.addColorStop(1,'#8a5400');
-  ctx.beginPath();ctx.arc(cx,cy,Rout,0,Math.PI*2);ctx.fillStyle=g;ctx.fill();
-  ctx.beginPath();ctx.arc(cx,cy,Rrim,0,Math.PI*2);ctx.fillStyle='#5a2d00';ctx.fill();
-  // segments
+  ctx.beginPath();ctx.arc(cx,cy,Rout,0,TAU);ctx.fillStyle=g;ctx.fill();
+  ctx.beginPath();ctx.arc(cx,cy,Rrim,0,TAU);ctx.fillStyle='#5a2d00';ctx.fill();
   for(let i=0;i<n;i++){
     const a0=rot+i*seg-Math.PI/2, a1=a0+seg, c=items[i].c;
     const sg=ctx.createRadialGradient(cx,cy,R*.15,cx,cy,R);
     sg.addColorStop(0,shade(c,40));sg.addColorStop(.7,c);sg.addColorStop(1,shade(c,-35));
     ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,R,a0,a1);ctx.closePath();
-    ctx.fillStyle=sg;ctx.fill();
-    ctx.strokeStyle='#fff';ctx.lineWidth=5;ctx.stroke();
-    // text
+    ctx.fillStyle=sg;ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=5;ctx.stroke();
     ctx.save();ctx.translate(cx,cy);ctx.rotate(a0+seg/2);
     ctx.textAlign='right';ctx.textBaseline='middle';
     let fs=n>5?36:44; const font=s=>`400 ${s}px 'Lilita One', sans-serif`; ctx.font=font(fs);
@@ -312,20 +382,18 @@ function draw(){
     while(ctx.measureText(t).width>maxW && t.length>3){t=t.slice(0,-2)+'…';t=t.replace(/……$/,'…');}
     ctx.lineJoin='round';ctx.lineWidth=7;ctx.strokeStyle='#0006';ctx.strokeText(t,R-30,2);
     ctx.fillStyle='#fff';ctx.fillText(t,R-30,0);ctx.restore();
-    // peg at boundary
-    const px=cx+Math.cos(a0)*(R-12), py=cy+Math.sin(a0)*(R-12);
-    ctx.beginPath();ctx.arc(px,py,9,0,Math.PI*2);ctx.fillStyle='#fff6d0';ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#a86b00';ctx.stroke();
+    if(n>1){const px=cx+Math.cos(a0)*(R-12), py=cy+Math.sin(a0)*(R-12);
+    ctx.beginPath();ctx.arc(px,py,9,0,TAU);ctx.fillStyle='#fff6d0';ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#a86b00';ctx.stroke();}
   }
-  // bulbs on rim
-  const N=28, phase=Math.floor(performance.now()/(spinning?90:450));
+  const N=28, ph=Math.floor(performance.now()/(spinning?90:450));
   for(let i=0;i<N;i++){
-    const a=i/N*Math.PI*2, x=cx+Math.cos(a)*(Rrim+17), y=cy+Math.sin(a)*(Rrim+17), on=(i+phase)%2===0;
-    if(on){ctx.beginPath();ctx.arc(x,y,16,0,Math.PI*2);ctx.fillStyle='#fff7c055';ctx.fill();}
-    ctx.beginPath();ctx.arc(x,y,9,0,Math.PI*2);ctx.fillStyle=on?'#fffbe0':'#b8860b';ctx.fill();
+    const a=i/N*TAU, x=cx+Math.cos(a)*(Rrim+17), y=cy+Math.sin(a)*(Rrim+17), on=(i+ph)%2===0;
+    if(on){ctx.beginPath();ctx.arc(x,y,16,0,TAU);ctx.fillStyle='#fff7c055';ctx.fill();}
+    ctx.beginPath();ctx.arc(x,y,9,0,TAU);ctx.fillStyle=on?'#fffbe0':'#b8860b';ctx.fill();
   }
 }
-let idleRaf;
-function idleLights(){clearInterval(idleRaf);idleRaf=setInterval(()=>{if(!$('#wheel'))return clearInterval(idleRaf);if(!spinning)draw()},450)}
+let idleT;
+function idleLights(){clearInterval(idleT);idleT=setInterval(()=>{if(!$('#wheel'))return clearInterval(idleT);if(!spinning)draw()},450)}
 
 let actx;
 function tickSound(){
@@ -341,49 +409,23 @@ function winSound(){
       o.connect(g).connect(actx.destination);o.start(t);o.stop(t+.35);});}catch(e){}
 }
 
-function spin(){
-  if(spinning||items.length<1) return;
-  if(items.length===1){showResult(0);return}
-  spinning=true; $('#spin').disabled=true;
-  const n=items.length, seg=Math.PI*2/n;
-  const target=Math.floor(Math.random()*n);
-  const jitter=(Math.random()-.5)*seg*.7;
-  const current=((rot%(Math.PI*2))+Math.PI*2)%(Math.PI*2);
-  let delta=(Math.PI*2 - (target*seg+seg/2+jitter) - current);
-  delta=((delta%(Math.PI*2))+Math.PI*2)%(Math.PI*2);
-  const total=delta+Math.PI*2*(5+Math.floor(Math.random()*3));
-  const start=rot, dur=5200+Math.random()*1300, t0=performance.now();
-  let lastSeg=Math.floor(rot/seg);
-  const ease=t=>1-Math.pow(1-t,4);
-  (function frame(now){
-    const p=Math.min(1,(now-t0)/dur); rot=start+total*ease(p); draw();
-    const s=Math.floor(rot/seg); if(s!==lastSeg){lastSeg=s;tickSound();const pt=$('#pointer');pt.classList.remove('tick');void pt.offsetWidth;pt.classList.add('tick');}
-    if(p<1) requestAnimationFrame(frame);
-    else{spinning=false;$('#spin').disabled=false;setTimeout(()=>showResult(target),350);}
-  })(t0);
-}
-
 let lastWin=null;
 function showResult(i){
-  lastWin=items[i];
-  $('#memeTop').textContent=MEME_TOP[Math.floor(Math.random()*MEME_TOP.length)];
+  lastWin=items[i]; if(!lastWin) return;
+  const sp=curSpin||{}; const seed=parseInt((sp.id||'0').slice(0,4),36)||0;
+  $('#memeTop').textContent=MEME_TOP[seed%MEME_TOP.length];
   $('#resText').textContent=lastWin.t;
   $('#resBy').innerHTML=`Idée de ${esc(lastWin.by)}`;
   $('#btnRemove').style.display=items.length>1?'':'none';
-  $('#history').innerHTML=removed.length?'Écartées : '+removed.map(r=>'<s>'+esc(r.split('|')[0])+'</s>').join(', '):'';
+  const rem=vals(sp.removed);
+  $('#history').innerHTML=rem.length?'Écartées : '+rem.map(r=>'<s>'+esc(r.split('|')[0])+'</s>').join(', '):'';
   $('#modal').classList.add('show');
   winSound(); confetti();
 }
-$('#btnRespin').onclick=()=>{$('#modal').classList.remove('show');setTimeout(spin,250)};
-$('#btnRemove').onclick=()=>{
-  removed.push(lastWin.t+'|'+lastWin.by); state.x=removed;
-  history.replaceState(null,'','#'+enc(state));
-  $('#modal').classList.remove('show'); buildItems(); rot=0; draw();
-  toast(`« ${lastWin.t} » : ratio`); setTimeout(spin,600);
-};
-$('#btnOk').onclick=()=>{$('#modal').classList.remove('show');confetti(260)};
+$('#btnRespin').onclick=()=>spinWrite(null);
+$('#btnRemove').onclick=()=>{ if(lastWin){ toast(`« ${lastWin.t} » : ratio`); spinWrite(lastWin.t+'|'+lastWin.by); } };
+$('#btnOk').onclick=()=>{ $('#modal').classList.remove('show'); update(ref(db,'rooms/'+rid),{ok:lastSpinId}).catch(()=>{}); };
 
-// ---------- confetti ----------
 function confetti(count=180){
   const cv=$('#confetti'),ctx=cv.getContext('2d');cv.width=innerWidth;cv.height=innerHeight;
   const cols=['#ffc93c','#e63946','#3a86ff','#2a9d8f','#8338ec','#ff6b35','#ffffff'];
@@ -392,15 +434,14 @@ function confetti(count=180){
   let f=0;(function loop(){
     ctx.clearRect(0,0,cv.width,cv.height);
     ps.forEach(p=>{p.vy+=.35;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.r+=p.vr;
-      ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.r);ctx.fillStyle=p.c;
-      ctx.fillRect(-p.s/2,-p.s/4,p.s,p.s/2);ctx.restore();});
+      ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.r);ctx.fillStyle=p.c;ctx.fillRect(-p.s/2,-p.s/4,p.s,p.s/2);ctx.restore();});
     if(++f<190) requestAnimationFrame(loop); else ctx.clearRect(0,0,cv.width,cv.height);
   })();
 }
 
-addEventListener('hashchange',()=>{state=dec(location.hash.slice(1))||{};render()});
-document.fonts && document.fonts.ready.then(()=>{ if($('#wheel')) draw(); });
-render();
+addEventListener('hashchange',join);
+document.fonts && document.fonts.ready.then(()=>draw());
+join();
 </script>
 </body>
 </html>
