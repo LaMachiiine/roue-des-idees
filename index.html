@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>La Roue des Idées 🎡</title>
-<meta property="og:title" content="La Roue des Idées 🎡">
-<meta property="og:description" content="Chacun propose ses idées, la roue décide !">
+<title>On fait quoi ? 🎲</title>
+<meta property="og:title" content="On fait quoi ? 🎲">
+<meta property="og:description" content="Chacun propose ses idées, le sort décide !">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎡</text></svg>">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -96,7 +96,7 @@
 </head>
 <body>
 <div class="floaty" style="top:8%;left:6%">✨</div>
-<div class="floaty" style="top:20%;right:8%;animation-delay:2s">💖</div>
+<div class="floaty" style="top:20%;right:8%;animation-delay:2s">🎲</div>
 <div class="floaty" style="bottom:18%;left:10%;animation-delay:4s">🌈</div>
 <div class="floaty" style="bottom:8%;right:12%;animation-delay:1s">🍀</div>
 
@@ -110,7 +110,7 @@
     <button class="ghost" id="btnRespin">🔄 Relancer</button>
     <button class="blue" id="btnRemove">🙅 Pas ça !</button>
   </div>
-  <button id="btnOk">💖 Validé !</button>
+  <button id="btnOk">👌 Validé !</button>
   <div class="history" id="history"></div>
 </div></div>
 <canvas id="confetti"></canvas>
@@ -133,7 +133,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2200)}
 async function copy(txt){try{await navigator.clipboard.writeText(txt);toast('Lien copié ! 📋')}catch(e){toast('Copie le lien à la main 🙏')}}
 async function share(url,text){
-  if(navigator.share){try{await navigator.share({title:'La Roue des Idées 🎡',text,url});return}catch(e){}}
+  if(navigator.share){try{await navigator.share({title:'On fait quoi ? 🎲',text,url});return}catch(e){}}
   copy(url);
 }
 
@@ -165,8 +165,8 @@ function render(){
 
 function screenA(){
   app.innerHTML = `
-    <h1><span>🎡</span> La Roue des Idées</h1>
-    <p class="sub">Chacun met 2-3 idées, la roue choisit. Zéro dispute. 💕</p>
+    <h1>On fait quoi ? <span>🤔</span></h1>
+    <p class="sub">Chacun met 2-3 idées, la roue choisit. Zéro débat, zéro jaloux. 🤝</p>
     <div class="card">
       <div class="step">Étape 1</div>
       <h2>Toi d'abord !</h2>
@@ -227,8 +227,8 @@ function screenWheel(autospin){
   buildItems();
   const resultUrl = baseUrl()+'#'+enc(state);
   app.innerHTML = `
-    <h1><span>🎡</span> La Roue !</h1>
-    <p class="sub">${esc(state.a.n)} 💗 ${esc(state.b.n)} — ${items.length} idées en jeu</p>
+    <h1>Le sort décide <span>🎲</span></h1>
+    <p class="sub">${esc(state.a.n)} ✌️ ${esc(state.b.n)} — ${items.length} idées en jeu</p>
     <div class="card">
       <div id="wheelWrap">
         <div id="pointer">🔻</div>
@@ -323,7 +323,7 @@ $('#btnRemove').onclick=()=>{
   removed.push(lastWin.t+'|'+lastWin.by); state.x=removed;
   history.replaceState(null,'','#'+enc(state));
   $('#modal').classList.remove('show'); buildItems(); rot=0; draw();
-  $('.sub').innerHTML=`${esc(state.a.n)} 💗 ${esc(state.b.n)} — ${items.length} idées en jeu`;
+  $('.sub').innerHTML=`${esc(state.a.n)} ✌️ ${esc(state.b.n)} — ${items.length} idées en jeu`;
   toast(`Bye bye « ${lastWin.t} » 👋`); setTimeout(spin,600);
 };
 $('#btnOk').onclick=()=>{$('#modal').classList.remove('show');confetti(260)};
@@ -338,7 +338,7 @@ function confetti(count=160){
     ctx.clearRect(0,0,cv.width,cv.height);
     ps.forEach(p=>{p.vy+=.35;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.r+=p.vr;
       ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.r);ctx.fillStyle=p.c;
-      if(p.heart){ctx.font=`${p.s*2}px serif`;ctx.fillText('💖',0,0)}else ctx.fillRect(-p.s/2,-p.s/4,p.s,p.s/2);ctx.restore();});
+      if(p.heart){ctx.font=`${p.s*2}px serif`;ctx.fillText('⭐',0,0)}else ctx.fillRect(-p.s/2,-p.s/4,p.s,p.s/2);ctx.restore();});
     if(++f<180) requestAnimationFrame(loop); else ctx.clearRect(0,0,cv.width,cv.height);
   })();
 }
