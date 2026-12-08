@@ -160,7 +160,7 @@ let offset = 0; onValue(ref(db, '.info/serverTimeOffset'), s => offset = s.val()
 const now = () => Date.now() + offset;
 
 // Prénoms gravés en dur : a = celui qui crée le lien, b = celui qui le reçoit
-const NAMES = { a: 'Joueur 1', b: 'Joueur 2' };
+const NAMES = { a: 'Clem', b: 'Joueur 2' };
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
