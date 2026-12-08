@@ -245,18 +245,13 @@ function screenMissing(){
   app.innerHTML=`${marquee('Lien expiré')}<div class="card center"><a class="reset" href="${esc(baseUrl())}">Nouvelle roue</a></div>`;
 }
 function screenWait(){
-  const url=roomUrl(rid);
   app.innerHTML=`
     ${marquee('Lien prêt !')}
     <div class="card center">
       <div class="mystery">${room.a.ideas.map(()=>'<div>?</div>').join('')}</div>
-      <div class="linkbox"><input readonly value="${esc(url)}" onclick="this.select()"><button class="red" id="cp">Copier</button></div>
-      <button id="sh">Partager</button>
       <p class="wait">En attente de l'autre…</p>
       <a class="reset" href="${esc(baseUrl())}">Recommencer</a>
     </div>`;
-  $('#cp').onclick=()=>copy(url);
-  $('#sh').onclick=()=>share(url,`${room.a.n} lance la roue : ajoute tes idées !`);
 }
 function screenB(){
   const a=room.a;
@@ -302,10 +297,8 @@ function screenWheel(){
       <div id="hub" title="Tourner">GO</div>
     </div>
     <button id="spin">Tourner la roue !</button>
-    <button class="ghost" id="shareRes">Copier le lien</button>
     <a class="reset" href="${esc(baseUrl())}">Nouvelle roue</a>`;
   $('#spin').onclick=()=>spinWrite(null); $('#hub').onclick=()=>spinWrite(null);
-  $('#shareRes').onclick=()=>copy(roomUrl(rid));
   draw(); idleLights();
 }
 function syncWheel(){
