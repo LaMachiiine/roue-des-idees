@@ -144,12 +144,8 @@
   <div id="memeTop" class="meme"></div>
   <div id="resText" class="meme"></div>
   <div id="resBy"></div>
-  <div class="row">
-    <button class="ghost" id="btnRespin">Tu triches :p</button>
-    <button class="red" id="btnRemove">Pas ça !</button>
-  </div>
+  <button class="ghost" id="btnRespin">Tu triches :p</button>
   <button id="btnOk">Ok, on y va</button>
-  <div class="history" id="history"></div>
 </div></div>
 <canvas id="confetti"></canvas>
 <div class="toast" id="toast"></div>
@@ -162,6 +158,9 @@ const firebaseConfig = {apiKey:"AIzaSyDhoRS48IIwa-8onYGnCA93Rnd3RHxEK0w",authDom
 const db = getDatabase(initializeApp(firebaseConfig));
 let offset = 0; onValue(ref(db, '.info/serverTimeOffset'), s => offset = s.val() || 0);
 const now = () => Date.now() + offset;
+
+// Prénoms gravés en dur : a = celui qui crée le lien, b = celui qui le reçoit
+const NAMES = { a: 'Joueur 1', b: 'Joueur 2' };
 
 const $ = s => document.querySelector(s);
 const app = $('#app');
@@ -183,18 +182,16 @@ function marquee(title){
 }
 function ideaForm(who){
   return `
-    <label>Ton prénom</label>
-    <input id="name" maxlength="20" placeholder="${who==='a'?'Ex : Virginie':'Ex : Alex'}" autocomplete="off">
     <label>Tes idées</label>
     ${[1,2,3].map(i=>`<div class="idea"><b>${i}</b><input class="ideaIn" maxlength="40" placeholder="Idée ${i}${i===3?' (optionnelle)':''}" autocomplete="off"></div>`).join('')}`;
 }
-function readForm(){
-  const n=$('#name').value.trim();
+function readForm(who){
+  const n=NAMES[who];
   const ideas=[...document.querySelectorAll('.ideaIn')].map(i=>i.value.trim()).filter(Boolean);
   return {n,ideas};
 }
 function bindValidation(btn){
-  const check=()=>{const f=readForm();btn.disabled=!(f.n && f.ideas.length>=2)};
+  const check=()=>{btn.disabled=readForm('a').ideas.length<2};
   app.querySelectorAll('input').forEach(i=>i.addEventListener('input',check));check();
 }
 
@@ -238,7 +235,7 @@ function screenA(){
     go.disabled=true;
     const id=newId();
     try{
-      await set(ref(db,'rooms/'+id),{a:readForm(),createdAt:serverTimestamp()});
+      await set(ref(db,'rooms/'+id),{a:readForm('a'),createdAt:serverTimestamp()});
       localStorage.setItem(meKey(id),'a');
       location.hash='r='+id;
     }catch(e){go.disabled=false;toast('Erreur, réessaie')}
@@ -277,7 +274,7 @@ function screenB(){
   go.onclick=async()=>{
     go.disabled=true;
     localStorage.setItem(meKey(rid),'b');
-    try{ await update(ref(db,'rooms/'+rid),{b:readForm()}); setTimeout(()=>spinWrite(null),800); }
+    try{ await update(ref(db,'rooms/'+rid),{b:readForm('b')}); setTimeout(()=>spinWrite(null),800); }
     catch(e){go.disabled=false;toast('Erreur, réessaie')}
   };
 }
@@ -416,14 +413,10 @@ function showResult(i){
   $('#memeTop').textContent=MEME_TOP[seed%MEME_TOP.length];
   $('#resText').textContent=lastWin.t;
   $('#resBy').innerHTML=`Idée de ${esc(lastWin.by)}`;
-  $('#btnRemove').style.display=items.length>1?'':'none';
-  const rem=vals(sp.removed);
-  $('#history').innerHTML=rem.length?'Écartées : '+rem.map(r=>'<s>'+esc(r.split('|')[0])+'</s>').join(', '):'';
   $('#modal').classList.add('show');
   winSound(); confetti();
 }
 $('#btnRespin').onclick=()=>spinWrite(null);
-$('#btnRemove').onclick=()=>{ if(lastWin){ toast(`« ${lastWin.t} » : ratio`); spinWrite(lastWin.t+'|'+lastWin.by); } };
 $('#btnOk').onclick=()=>{ $('#modal').classList.remove('show'); update(ref(db,'rooms/'+rid),{ok:lastSpinId}).catch(()=>{}); };
 
 function confetti(count=180){
